@@ -1,0 +1,13 @@
+{
+  "key": "deai_R05",
+  "round": 5,
+  "file_id": "1ahWLOb7joF1Ov7Ype1dXYJceWoxrmein",
+  "name": "eng_deai_guard_R05.zip",
+  "modified_time": "2026-12-31T03:50:04.039Z",
+  "source_folder_id": "1fwV1ZJicZ4afKgwyCt_FZnfmcdmmKgQj",
+  "superseded_files": [
+    {"file_id": "18Q-CfMC8U7e8zoOxlvk2IzMalO8wneU1", "name": "eng_deai_guard_R02.zip", "round": 2},
+    {"file_id": "1jj-hEJMaSJ6LLtF2TZPJjkhJ3NCtLuV9", "name": "eng_deai_guard_R03.zip", "round": 3},
+    {"file_id": "1DKNm8MwYVsXOyV6ohwad8e2dHWZqK6LF", "name": "eng_deai_guard_R04.zip", "round": 4}
+  ]
+}
