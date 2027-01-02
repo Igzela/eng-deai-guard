@@ -1,5 +1,29 @@
-"""Clean-room engineering thesis AIGC de-AI guard, OMML-safe writer, report aligner, table/citation auditor & provenance ledger."""
+"""Clean-room engineering thesis AIGC de-AI guard, guarded auto-rewriter, OMML-safe writer, report aligner, table/citation/crossref/bilingual auditor, HTML evidence exporter & provenance ledger."""
 
+from .auto_rewriter import (
+    PROVIDER_PRESETS,
+    OpenAICompatibleBackend,
+    ParagraphRewriteOutcome,
+    RewriteCandidate,
+    RuleBasedLocalBackend,
+    auto_rewrite_docx,
+    build_retry_feedback_message,
+    build_rewrite_messages,
+    rewrite_paragraph_multi_variant,
+    rewrite_paragraph_with_guard,
+    select_best_variant,
+    sanitize_llm_output,
+    select_rewrite_candidates,
+)
+from .bilingual_audit import (
+    DEFAULT_HEAT_EXCHANGER_GLOSSARY,
+    BilingualEntities,
+    audit_bilingual_pair,
+    extract_abstracts_from_docx,
+    extract_bilingual_entities,
+    lint_en_abstract,
+    load_glossary,
+)
 from .canary_and_align import (
     align_report_to_docx,
     build_canary_sample,
@@ -7,6 +31,21 @@ from .canary_and_align import (
     extract_paired_canary,
 )
 from .citation_audit import audit_citations_docx, expand_citation_group
+from .crossref_audit import audit_crossrefs_docx
+from .html_evidence_report import (
+    build_audit_comments_map,
+    build_paragraph_diff_rows,
+    collect_full_audit_bundle,
+    compute_health_score,
+    export_html_evidence_report,
+    render_html_evidence_report,
+)
+from .ooxml_comments import (
+    DocumentOpenError,
+    attach_docx_comments,
+    check_word_lock_file,
+    read_docx_comments,
+)
 from .ooxml_guard import (
     ParagraphSafetyReport,
     inspect_docx,
@@ -15,13 +54,19 @@ from .ooxml_guard import (
 )
 from .provenance import append_event, sha256_file, verify_chain
 from .rhythm_profiler import (
+    audit_invisible_chars,
     compute_mattr,
+    compute_zlib_ratio_utf8,
+    symmetric_ncd,
     consecutive_opening_collisions,
     profile_cross_paragraph_windows,
     sentence_length_cv,
 )
 from .safe_report_parser import (
+    MIN_SAFE_PDFMINER_VERSION,
     FlaggedSpan,
+    check_pdfminer_version,
+    parse_pdf_report,
     UnsafeArchiveError,
     classify_highlight_rgb,
     parse_html_report,
@@ -36,6 +81,13 @@ from .table_prose_audit import (
     extract_table_metrics,
     parse_docx_tables,
 )
+from .translation_audit import (
+    DEFAULT_EN_TO_ZH_GLOSSARY,
+    audit_translation_docx,
+    audit_translation_pair,
+    detect_translationese_zh,
+    load_en_zh_glossary,
+)
 from .validator import (
     EntityInventory,
     ValidationResult,
@@ -45,33 +97,75 @@ from .validator import (
 )
 
 __all__ = [
+    "BilingualEntities",
+    "DEFAULT_HEAT_EXCHANGER_GLOSSARY",
+    "DEFAULT_EN_TO_ZH_GLOSSARY",
+    "audit_translation_docx",
+    "audit_translation_pair",
+    "detect_translationese_zh",
+    "load_en_zh_glossary",
+    "DocumentOpenError",
     "EntityInventory",
     "FlaggedSpan",
+    "MIN_SAFE_PDFMINER_VERSION",
+    "check_pdfminer_version",
+    "parse_pdf_report",
     "LogicalCell",
+    "OpenAICompatibleBackend",
+    "PROVIDER_PRESETS",
+    "ParagraphRewriteOutcome",
     "ParagraphSafetyReport",
     "ParsedTable",
+    "RewriteCandidate",
+    "RuleBasedLocalBackend",
     "UnsafeArchiveError",
     "ValidationResult",
     "align_report_to_docx",
     "append_event",
+    "audit_bilingual_pair",
     "audit_citations_docx",
+    "audit_crossrefs_docx",
+    "attach_docx_comments",
     "audit_table_prose_consistency",
+    "auto_rewrite_docx",
+    "build_audit_comments_map",
     "build_canary_sample",
+    "build_paragraph_diff_rows",
+    "build_retry_feedback_message",
+    "build_rewrite_messages",
+    "check_word_lock_file",
     "classify_highlight_rgb",
+    "collect_full_audit_bundle",
     "compare_canary_reports",
+    "compute_health_score",
+    "audit_invisible_chars",
     "compute_mattr",
+    "compute_zlib_ratio_utf8",
+    "symmetric_ncd",
     "consecutive_opening_collisions",
     "expand_citation_group",
+    "export_html_evidence_report",
+    "extract_abstracts_from_docx",
+    "extract_bilingual_entities",
     "extract_entities",
     "extract_paired_canary",
     "extract_table_metrics",
     "inspect_docx",
+    "lint_en_abstract",
+    "load_glossary",
     "parse_docx_tables",
     "parse_html_report",
     "parse_report_path",
     "profile_cross_paragraph_windows",
+    "read_docx_comments",
+    "render_html_evidence_report",
+    "rewrite_paragraph_multi_variant",
+    "rewrite_paragraph_with_guard",
     "safe_apply_rewrites",
     "safe_extract_zip",
+    "sanitize_llm_output",
+    "select_best_variant",
+    "select_rewrite_candidates",
     "sentence_length_cv",
     "sha256_file",
     "to_rgb01",

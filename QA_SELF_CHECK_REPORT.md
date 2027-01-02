@@ -1,19 +1,14 @@
-# eng_deai_guard (R05) 工科 QA 自检报告
+# 工科 QA 自检报告（Round 07 — 2026-12-31）
 
-- **执行环境**：Linux Sandbox / Python 3.11.2 / `pytest 9.2.0` / `python-docx 1.1.2` / `beautifulsoup4 4.15.0`
-- **回归结果**：**41 passed, 0 failed**（耗时 `1.28s`）
-- **依赖与许可审计**：零新增第三方 pip 依赖；100% 净室原生实现，严格遵循 BSD-2-Clause / MIT / Apache-2.0 许可边界，零拷贝 GPL/AGPL/NC 代码。
+## 1. 测试执行摘要
+- **命令**：`PYTHONPATH=. pytest -v`
+- **结果**：**57 / 57 passed**（耗时 1.86s，零新增第三方依赖）
+- **新增测试文件**：`tests/test_html_evidence_report.py`（6 项端到端安全与可复现对抗测试）
 
-## 分模块对抗验证清单
-1. **`tests/test_table_prose_audit.py`（3 项全通过，R05 新增）**：
-   - 验证含横向合并（`w:gridSpan=2`）与纵向合并（`w:vMerge restart→continue`）的 3×3 表格准确去重为 7 个逻辑单元格（彻底避免 `python-docx` 9 格重复读取）；
-   - 验证煤油冷却器参数表（`1,541.66 kW`、`136.08 m²`、`33.46 kPa`、`24 块`）与正文一致时 `passed == True`；
-   - 验证对抗篡改（`136.08 → 136.8 m²`、`33.46 kPa → MPa`、`24 → 20 块`）全部精准触发 `TABLE_PROSE_VALUE_MISMATCH` 与 `TABLE_PROSE_UNIT_MISMATCH`。
-2. **`tests/test_citation_audit.py`（3 项全通过，R05 新增）**：
-   - 验证 `[1-3, 5, 7–8]` 区间展开与倒序 `[5-2]` 报错；
-   - 验证干净的 GB/T 7714-2025（含 `[S]`、`[J]`、`[PP]` 与跨行续行）毕设样本 100% 通过；
-   - 验证对抗用例精准拦截悬空引文 `[9]`、孤立文献 `[6]`、禁引教材 `[M]` 红线（`TEXTBOOK_BAN_VIOLATION`）及与 34 篇基线数量不符。
-3. **既有回归模块全部通过**：`test_validator.py`（11 项）、`test_ooxml_guard.py`（4 项）、`test_safe_report_parser.py`（6 项）、`test_rhythm_profiler.py`（5 项）、`test_canary_and_align.py`（3 项）、`test_provenance.py`（2 项）、`test_cli.py`（4 项，覆盖全部 11 个子命令）。
-
-## 诚实边界声明
-本工具包所有本地检查均属 **Layer 1 全稿工科防翻车与结构护栏层**，不等同于知网/维普官方商业 AIGC 分数；全稿改写前仍须通过 `canary-sample` + `compare-canary` 完成官方 2,000–3,000 字小样本 A/B 真值校准。
+## 2. R07 核心对抗验证矩阵
+1. **BEM800 全要素模拟毕设一键体检导出**：覆盖 OMML 公式段落（`m:oMath`）、`<w:tbl>` 工程参数表（`1,541.66 kW` / `136.08 m²`）、GB/T 7714-2025 引文与参考文献（*Li et al., Energies 2025, 18(18): 4955*）及完整 BEM800 中英文摘要，全部零错误通过并生成 64 位 SHA-256 报告摘要。
+2. **零外链 & 零 JS 离线安全不变量**：断言生成的 HTML 中绝对不含 `http://`、`https://`、`fetch(`、`XMLHttpRequest`、`importScripts` 与 `<script`，确保答辩现场/涉密离线环境安全打开。
+3. **严格 XSS 注入防御**：向论文正文注入 `<script>alert("xss")</script>` 与 `" onerror="evil()`，断言在 Diff 与明细视图中 100% 转义为安全实体，彻底杜绝类似 `dataprov` 历史 HTML 注入漏洞。
+4. **改写前后 Diff + SHA-256 哈希链存证 + Layer-2 Canary 融合**：验证 `--before-docx` 字符级 `<del>`/`<ins>` 对比、`--audit-log` 哈希链完整性核验与 `--canary-json` 官方转黑率展示；未传入 Canary 时强制诚实标为 `NOT_MEASURED`。
+5. **CLI 失败门禁与可复现构建**：表格注入冲突（`136.08 → 139.99`）时 `export-report` 仍输出可读 HTML 诊断报告并返回非零退出码 `1`；设定 `SOURCE_DATE_EPOCH` 时两次构建输出完全相同的 HTML SHA-256。
+6. **全量历史回归（R02–R06）**：全部 51 项既有测试 100% 通过。
