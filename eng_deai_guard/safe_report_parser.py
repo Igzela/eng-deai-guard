@@ -222,8 +222,10 @@ def classify_highlight_rgb(
         return None
     r, g, b = rgb
     if is_background:
-        if r >= 0.80 and (r - max(g, b)) >= 0.08:
+        if r >= 0.80 and (r - max(g, b)) >= 0.08 and (g - b) < 0.12:
             return "red"
+        if r >= 0.85 and g >= 0.70 and b <= 0.78 and (r - b) >= 0.15 and (g - b) >= 0.08:
+            return "orange"
         return None
     if r >= 0.55 and (r - max(g, b)) >= 0.25 and g <= 0.45 and b <= 0.45:
         return "red"
@@ -293,25 +295,172 @@ def parse_html_report(html_text: str, source_name: str = "report.html") -> List[
     return spans
 
 
+MIN_SAFE_PDFMINER_VERSION = 20251230  # Fixes CVE-2025-64512 and follow-up CVE-2025-70559
+
+
+def check_pdfminer_version(version_str: str) -> int:
+    """Validate pdfminer.six version >= 20251230 (blocks CVE-2025-64512 / CVE-2025-70559)."""
+    m = re.match(r"^(\d{8})", str(version_str or "").strip())
+    if not m:
+        raise UnsafeArchiveError(
+            f"Unrecognized pdfminer.six version {version_str!r}; require >= {MIN_SAFE_PDFMINER_VERSION}."
+        )
+    ver_int = int(m.group(1))
+    if ver_int < MIN_SAFE_PDFMINER_VERSION:
+        raise UnsafeArchiveError(
+            f"Unsafe pdfminer.six version {ver_int} (< {MIN_SAFE_PDFMINER_VERSION}, "
+            f"vulnerable to CVE-2025-64512 / CVE-2025-70559). Upgrade with: "
+            f'pip install "pdfminer.six>={MIN_SAFE_PDFMINER_VERSION}"'
+        )
+    return ver_int
+
+
+def _rect_covers_char(
+    rect_bbox: Tuple[float, float, float, float],
+    char_bbox: Tuple[float, float, float, float],
+    tol: float = 1.0,
+) -> bool:
+    rx0, ry0, rx1, ry1 = rect_bbox
+    cx = (char_bbox[0] + char_bbox[2]) * 0.5
+    cy = (char_bbox[1] + char_bbox[3]) * 0.5
+    return (rx0 - tol) <= cx <= (rx1 + tol) and (ry0 - tol) <= cy <= (ry1 + tol)
+
+
+def _join_pdf_chunks(chunks: List[str]) -> str:
+    raw = "".join(chunks)
+    return re.sub(r"\s+", " ", raw).strip()
+
+
+def parse_pdf_report(
+    pdf_path: str | Path,
+    *,
+    source_name: Optional[str] = None,
+    min_span_chars: int = 8,
+) -> List[FlaggedSpan]:
+    """Extract CNKI/CQVIP red and orange flagged text spans from a PDF report.
+
+    Uses optional lazy-imported `pdfminer.six >= 20251230` (MIT, CVE-2025-64512 &
+    CVE-2025-70559 patched). Detects both:
+      1. Foreground colored text (`LTChar.graphicstate.ncolor` in RGB/CMYK/Gray).
+      2. Filled red/pink/orange highlight rectangles (`LTRect`/`LTCurve`) behind text.
+    """
+    try:
+        import pdfminer  # type: ignore[import-untyped]
+        from pdfminer.high_level import extract_pages  # type: ignore[import-untyped]
+        from pdfminer.layout import (  # type: ignore[import-untyped]
+            LTAnno,
+            LTChar,
+            LTCurve,
+            LTRect,
+            LTTextContainer,
+            LTTextLine,
+        )
+    except ImportError as exc:
+        raise RuntimeError(
+            f"Optional PDF report parser requires pdfminer.six>={MIN_SAFE_PDFMINER_VERSION}. "
+            f'Install with: pip install "pdfminer.six>={MIN_SAFE_PDFMINER_VERSION}"'
+        ) from exc
+
+    check_pdfminer_version(getattr(pdfminer, "__version__", ""))
+
+    path = Path(pdf_path)
+    base_name = source_name or path.name
+    spans: List[FlaggedSpan] = []
+
+    for page_num, layout in enumerate(extract_pages(str(path)), start=1):
+        highlight_rects: List[Tuple[Tuple[float, float, float, float], str]] = []
+        text_containers: List[object] = []
+
+        def _collect(obj: object) -> None:
+            if isinstance(obj, (LTRect, LTCurve)) and getattr(obj, "fill", False):
+                lvl = classify_highlight_rgb(
+                    to_rgb01(getattr(obj, "non_stroking_color", None)),
+                    is_background=True,
+                )
+                if lvl:
+                    highlight_rects.append((obj.bbox, lvl))
+            if isinstance(obj, LTTextContainer):
+                text_containers.append(obj)
+                return
+            if hasattr(obj, "__iter__"):
+                for child in obj:  # type: ignore[union-attr]
+                    _collect(child)
+
+        _collect(layout)
+
+        page_tag = f"{base_name}#p{page_num}"
+        for container in text_containers:
+            cur_level: Optional[str] = None
+            buf: List[str] = []
+
+            def _flush() -> None:
+                nonlocal cur_level, buf
+                if cur_level and buf:
+                    cleaned = _join_pdf_chunks(buf)
+                    if len(cleaned) >= min_span_chars:
+                        spans.append(FlaggedSpan(level=cur_level, text=cleaned, source_file=page_tag))
+                cur_level = None
+                buf = []
+
+            for line in container:  # type: ignore[attr-defined]
+                if not isinstance(line, LTTextLine):
+                    continue
+                for elem in line:
+                    if isinstance(elem, LTChar):
+                        ch = elem.get_text()
+                        ncolor = elem.graphicstate.ncolor if elem.graphicstate else None
+                        lvl = classify_highlight_rgb(to_rgb01(ncolor), is_background=False)
+                        if lvl is None and highlight_rects:
+                            # Prefer 'red' over 'orange' if overlapping highlight boxes exist
+                            for r_bbox, r_lvl in highlight_rects:
+                                if _rect_covers_char(r_bbox, elem.bbox):
+                                    lvl = r_lvl
+                                    if lvl == "red":
+                                        break
+                        if lvl != cur_level:
+                            _flush()
+                            cur_level = lvl
+                        if cur_level:
+                            buf.append(ch)
+                    elif isinstance(elem, LTAnno):
+                        txt = elem.get_text()
+                        if cur_level and txt:
+                            buf.append(" " if txt == "\n" else txt)
+            _flush()
+
+    return spans
+
+
 def parse_report_path(report_path: str | Path) -> Dict:
-    """Safely parse a CNKI/CQVIP .html or .zip report archive into flagged spans."""
+    """Safely parse a CNKI/CQVIP .html, .pdf, or .zip report archive into flagged spans."""
     path = Path(report_path)
     all_spans: List[FlaggedSpan] = []
     scanned_files: List[str] = []
+    suffix = path.suffix.lower()
 
-    if path.suffix.lower() == ".zip":
+    if suffix == ".zip":
         with safe_extract_zip(path) as tmpdir:
-            for html_file in sorted(tmpdir.rglob("*.htm*")):
+            html_files = sorted(tmpdir.rglob("*.htm*"))
+            for html_file in html_files:
                 rel = str(html_file.relative_to(tmpdir))
                 scanned_files.append(rel)
                 raw = html_file.read_text(encoding="utf-8", errors="ignore")
                 all_spans.extend(parse_html_report(raw, source_name=rel))
-    elif path.suffix.lower() in (".html", ".htm"):
+            # If ZIP contains no HTML spans (e.g., PDF-only CNKI/CQVIP export), parse embedded PDFs
+            if not all_spans:
+                for pdf_file in sorted(tmpdir.rglob("*.pdf")):
+                    rel = str(pdf_file.relative_to(tmpdir))
+                    scanned_files.append(rel)
+                    all_spans.extend(parse_pdf_report(pdf_file, source_name=rel))
+    elif suffix in (".html", ".htm"):
         scanned_files.append(path.name)
         raw = path.read_text(encoding="utf-8", errors="ignore")
         all_spans.extend(parse_html_report(raw, source_name=path.name))
+    elif suffix == ".pdf":
+        scanned_files.append(path.name)
+        all_spans.extend(parse_pdf_report(path, source_name=path.name))
     else:
-        raise ValueError(f"Unsupported report format (expected .zip/.html/.htm): {path.suffix}")
+        raise ValueError(f"Unsupported report format (expected .zip/.html/.htm/.pdf): {path.suffix}")
 
     red_count = sum(1 for s in all_spans if s.level == "red")
     orange_count = sum(1 for s in all_spans if s.level == "orange")
